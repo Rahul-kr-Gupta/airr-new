@@ -1,46 +1,98 @@
-# AIRR Login & Cookie Saver
+# AIRR Product Scraper
 
 ## Overview
-This project contains a Python script that automates logging into https://orderonline.airr.com.au/ and saves the complete cookie set for later use.
+This project automates the process of logging into https://orderonline.airr.com.au/ and scraping product details for thousands of product codes. The system captures comprehensive product information including prices, availability by location, descriptions, and stock status.
 
 ## Project Structure
-- `login_and_save_cookies_.py` - Main script that performs login and saves cookies
-- `cookies.json` - Output file containing all cookies (gitignored for security)
-- `.gitignore` - Ensures sensitive data is not committed to version control
+- `login_and_save_cookies_.py` - Authentication script that logs in and saves session data
+- `scrape_products_with_cookies.py` - Main scraping script that extracts product details
+- `airr_sku_rows.csv` - Input file with 2970 product codes to scrape
+- `cookies.json` - Authentication data (cookies + localStorage) - gitignored for security
+- `scraped_products.csv` - Output file with all scraped product data - gitignored
+- `scrape_checkpoint.json` - Checkpoint file for resume capability - gitignored
 
-## How It Works
-The script uses Playwright to:
-1. Launch a headless Chrome browser
-2. Navigate to the AIRR login page
-3. Automatically fill in credentials from environment variables
-4. Submit the login form
-5. Extract all cookies after successful login
-6. Save cookies to `cookies.json` with complete metadata (name, value, domain, path, expiration, security flags)
+## Features
+
+### Authentication System
+- Automatically logs into AIRR portal using secure credentials
+- Captures cookies AND localStorage data (critical for this site!)
+- Session data includes: token, user info, warehouse settings
+- Saves complete authentication state for reuse
+
+### Product Scraping
+- Processes 2970 product codes from CSV file
+- Extracts: product name, price, availability, stock status, descriptions, images
+- Tracks availability by location (Local, Other locations, Branch)
+- Checkpoint system: saves progress every 50 products
+- Resume capability: if interrupted, resumes from last checkpoint
+- Rate limiting: 1 second delay between products to be respectful to server
+
+### Data Captured per Product
+- Product Code
+- Product Name
+- Price (ex GST)
+- Overall Availability
+- Stock Status (In Stock / Out of Stock)
+- Location-specific availability (Local, Other, Branch)
+- Product Description
+- Category / Brand (if available)
+- Image URL
+
+## How to Use
+
+### Step 1: Refresh Login (if needed)
+If cookies expire or you need fresh authentication:
+```bash
+python login_and_save_cookies_.py
+```
+
+This will:
+- Log into AIRR portal
+- Save cookies and localStorage to `cookies.json`
+- Display authentication data summary
+
+### Step 2: Run the Scraper
+To scrape all 2970 products:
+```bash
+python scrape_products_with_cookies.py
+```
+
+This will:
+- Load authentication data from `cookies.json`
+- Load product codes from `airr_sku_rows.csv`
+- Scrape each product systematically
+- Save progress every 50 products
+- Generate `scraped_products.csv` with all results
+
+**Note**: Scraping 2970 products will take approximately 1-2 hours due to rate limiting.
+
+### Step 3: View Results
+After completion, check `scraped_products.csv` for:
+- All product details in structured CSV format
+- Success/failure status for each product
+- Summary statistics (successful, not found, errors)
+
+## Checkpoint & Resume
+The scraper automatically saves progress:
+- Progress saved every 50 products
+- If interrupted, simply run the script again
+- It will automatically resume from the last checkpoint
+- Delete `scrape_checkpoint.json` to start fresh
 
 ## Credentials
-Credentials are securely stored in Replit Secrets:
-- `airr_USERNAME` - The username for AIRR portal
-- `airr_PASSWORD` - The password for AIRR portal
-
-These are accessed via environment variables and never hardcoded in the script.
-
-## Running the Script
-You can run the script in two ways:
-
-1. **Via Workflow**: Click the "Run" button in Replit, which executes the configured workflow
-2. **Via Terminal**: `python login_and_save_cookies_.py`
-
-## Output
-After successful execution:
-- `cookies.json` will contain all cookies in JSON format
-- Console output will show the login progress and cookie count
-- If errors occur, `error_screenshot.png` will be created for debugging
+Securely stored in Replit Secrets:
+- `airr_USERNAME` - WEBBARRY
+- `airr_PASSWORD` - Petfood#123
 
 ## Dependencies
 - Python 3.11
 - Playwright (with Chromium browser)
+- BeautifulSoup4
+- pandas
+- lxml
 - python-dotenv
-- System libraries for browser support (automatically installed)
+- System libraries for browser support
 
 ## Recent Changes
+- **Oct 31, 2025**: Added product scraping functionality with localStorage authentication
 - **Oct 31, 2025**: Initial project setup with Playwright-based login automation
