@@ -162,3 +162,12 @@ cython_debug/
 # Project specific - sensitive data
 cookies.json
 error_screenshot.png
+scrape_checkpoint.json
+scraped_products.csv
+test_scraped_products.csv
+test_checkpoint.json
+test_sample.csv
+site_structure.html
+search_result.png
+error_exploration.png
+site_homepage.png

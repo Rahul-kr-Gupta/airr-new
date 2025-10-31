@@ -60,6 +60,7 @@ def login_and_save_cookies():
             # Wait for navigation after login
             print("Waiting for login to complete...")
             page.wait_for_load_state('networkidle', timeout=30000)
+            page.wait_for_timeout(3000)
             
             # Check if login was successful (adjust based on actual behavior)
             current_url = page.url
@@ -68,15 +69,32 @@ def login_and_save_cookies():
             # Get all cookies from the browser context
             cookies = context.cookies()
             
-            # Save cookies to a JSON file
-            cookies_file = 'cookies.json'
-            with open(cookies_file, 'w') as f:
-                json.dump(cookies, f, indent=2)
+            # Get localStorage data (important for this site!)
+            local_storage = page.evaluate('() => Object.assign({}, window.localStorage)')
             
-            print(f"\n✓ Success! Saved {len(cookies)} cookies to {cookies_file}")
-            print("\nCookies saved:")
-            for cookie in cookies:
-                print(f"  - {cookie['name']}: {cookie['domain']}")
+            # Get sessionStorage data as well
+            session_storage = page.evaluate('() => Object.assign({}, window.sessionStorage)')
+            
+            # Save all authentication data to a JSON file
+            auth_data = {
+                'cookies': cookies,
+                'localStorage': local_storage,
+                'sessionStorage': session_storage,
+                'url': current_url
+            }
+            
+            auth_file = 'cookies.json'
+            with open(auth_file, 'w') as f:
+                json.dump(auth_data, f, indent=2)
+            
+            print(f"\n✓ Success! Saved authentication data to {auth_file}")
+            print(f"\nAuthentication data:")
+            print(f"  - Cookies: {len(cookies)}")
+            print(f"  - localStorage items: {len(local_storage)}")
+            print(f"  - sessionStorage items: {len(session_storage)}")
+            
+            if local_storage:
+                print(f"\nlocalStorage keys: {', '.join(local_storage.keys())}")
             
         except Exception as e:
             print(f"\n✗ Error during login: {str(e)}")
