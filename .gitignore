@@ -164,6 +164,7 @@ cookies.json
 error_screenshot.png
 scrape_checkpoint.json
 scraped_products.csv
+airr_product_data.csv
 test_scraped_products.csv
 test_checkpoint.json
 test_sample.csv
