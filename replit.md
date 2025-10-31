@@ -93,6 +93,29 @@ Securely stored in Replit Secrets:
 - python-dotenv
 - System libraries for browser support
 
+## Updates & Improvements
+
+### Auto-Refresh Authentication (NEW)
+- **Automatic session refresh every 100 products** to prevent authentication timeout
+- No more "cookies expired" errors during long scraping sessions
+- Seamlessly continues scraping after refresh
+
+### Enhanced Warehouse Data Extraction
+- Extracts availability from ALL warehouse locations (not just local)
+- Captures location names and quantities for each warehouse
+- Data saved in flat CSV format: one row per product-location combination
+
+### Output Format
+The CSV file contains:
+- product_code - The product SKU
+- product_name - Product description
+- price - Product price
+- location_name - Warehouse location (Sydney, Melbourne, Brisbane, etc.)
+- qty_available - Quantity available at that location
+- scrape_status - success/error
+- error_message - Any error details
+
 ## Recent Changes
-- **Oct 31, 2025**: Added product scraping functionality with localStorage authentication
+- **Oct 31, 2025**: Added auto-refresh auth every 100 products + enhanced warehouse data extraction
+- **Oct 31, 2025**: Added product scraping functionality with localStorage authentication  
 - **Oct 31, 2025**: Initial project setup with Playwright-based login automation
