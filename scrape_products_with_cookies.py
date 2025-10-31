@@ -1,7 +1,6 @@
 import os
 import json
 import time
-import re
 from datetime import datetime
 from playwright.sync_api import sync_playwright
 import pandas as pd
@@ -55,7 +54,18 @@ def refresh_authentication(page):
         login_button.click()
         
         page.wait_for_load_state('networkidle', timeout=30000)
-        page.wait_for_timeout(3000)
+        page.wait_for_timeout(2000)
+        
+        # Update token after refresh
+        new_token = page.evaluate('() => localStorage.getItem("token")')
+        if new_token:
+            try:
+                if new_token.startswith('"') and new_token.endswith('"'):
+                    new_token = json.loads(new_token)
+            except:
+                pass
+            print(f"  ✓ Authentication refreshed, new token: {new_token[:20]}...")
+            return new_token
         
         print("  ✓ Authentication refreshed successfully")
         return True
@@ -64,114 +74,79 @@ def refresh_authentication(page):
         print(f"  ✗ Failed to refresh: {str(e)[:100]}")
         return False
 
-def scrape_product_details(page, product_code):
-    """Scrape product details including all warehouse availability"""
+def scrape_product_via_api(page, product_code, token, warehouse='SYD'):
+    """Scrape product using the API endpoint"""
     product_data = {
         'product_code': product_code,
         'product_name': None,
-        'price': None,
         'availability_locations': [],
         'scrape_status': 'pending',
         'error_message': None
     }
     
     try:
-        # Navigate to product page
-        product_url = f'https://orderonline.airr.com.au/product/{product_code}'
-        response = page.goto(product_url, wait_until='domcontentloaded', timeout=15000)
-        page.wait_for_timeout(2000)
+        # Call the API endpoint: https://api.orderonline.airr.com.au/product/productcode?warehouse=SYD&token=...
+        api_url = f"https://api.orderonline.airr.com.au/product/{product_code}?warehouse={warehouse}&token={token}"
         
-        if not response or response.status != 200:
-            raise Exception(f"HTTP {response.status if response else 'N/A'}")
-        
-        page_title = page.title().lower()
-        if 'login' in page_title or 'error' in page_title:
-            raise Exception("Not authenticated or product not found")
-        
-        # Extract product name
-        try:
-            name_elem = page.locator('h1').first
-            if name_elem.is_visible(timeout=2000):
-                product_data['product_name'] = name_elem.inner_text().strip()
-        except:
-            pass
-        
-        # Extract price
-        try:
-            price_elem = page.locator('span[class*="price"]:not([class*="RRP"])').first
-            if price_elem.is_visible(timeout=2000):
-                price_text = price_elem.inner_text().strip()
-                price_match = re.search(r'\$[\d,]+\.?\d*\s*(?:ex|inc)?\s*(?:GST)?', price_text, re.IGNORECASE)
-                if price_match:
-                    product_data['price'] = price_match.group(0).strip()
-        except:
-            pass
-        
-        # Click Check button to load warehouse availability
-        try:
-            check_button = page.locator('button:has-text("Check"), a:has-text("Check")').first
-            if check_button.is_visible(timeout=2000):
-                check_button.click()
-                page.wait_for_timeout(3000)  # Wait for warehouse data to load
-        except:
-            pass
-        
-        # Extract warehouse availability data
-        # Look for tables, lists, or sections with warehouse/location data
-        try:
-            # Try to find availability table or warehouse list
-            warehouse_elements = page.locator('[class*="warehouse"], [class*="location"], [class*="availability"]').all()
-            
-            for elem in warehouse_elements[:15]:  # Limit to avoid too much data
-                try:
-                    text = elem.inner_text().strip()
-                    if text and len(text) < 500:  # Reasonable size
-                        # Try to parse warehouse data
-                        # Common patterns: "Sydney: 100", "SYD - 50 available", etc.
-                        lines = text.split('\n')
-                        for line in lines:
-                            if any(keyword in line.lower() for keyword in ['sydney', 'melbourne', 'brisbane', 'adelaide', 'perth', 'syd', 'mel', 'bri', 'ade', 'per']):
-                                # Try to extract location and quantity
-                                parts = re.split(r'[:\-]', line)
-                                if len(parts) >= 2:
-                                    location = parts[0].strip()
-                                    qty_text = parts[1].strip()
-                                    qty_match = re.search(r'(\d+)', qty_text)
-                                    if qty_match:
-                                        qty = int(qty_match.group(1))
-                                        product_data['availability_locations'].append({
-                                            'location_name': location,
-                                            'qty_available': qty
-                                        })
-                except:
-                    continue
-        except:
-            pass
-        
-        # If no warehouse data found, try to get basic availability
-        if not product_data['availability_locations']:
-            try:
-                avail_section = page.locator('div:has-text("Availability")').first
-                if avail_section.is_visible(timeout=2000):
-                    avail_text = avail_section.inner_text().strip()
-                    local_match = re.search(r'Local[\s\n]+(\d+)', avail_text)
-                    other_match = re.search(r'Other[\s\n]+(\d+)', avail_text)
+        # Use page.evaluate to fetch from within the page context
+        result = page.evaluate(f"""
+            async () => {{
+                try {{
+                    const response = await fetch('{api_url}');
+                    const status = response.status;
                     
-                    if local_match:
-                        product_data['availability_locations'].append({
-                            'location_name': 'Local',
-                            'qty_available': int(local_match.group(1))
-                        })
-                    if other_match:
-                        product_data['availability_locations'].append({
-                            'location_name': 'Other',
-                            'qty_available': int(other_match.group(1))
-                        })
-            except:
-                pass
+                    if (status === 200) {{
+                        const data = await response.json();
+                        return {{ success: true, data: data }};
+                    }} else {{
+                        const errorText = await response.text();
+                        try {{
+                            const errorJson = JSON.parse(errorText);
+                            return {{ success: false, status: status, error: errorJson.error || errorText }};
+                        }} catch {{
+                            return {{ success: false, status: status, error: errorText.substring(0, 100) }};
+                        }}
+                    }}
+                }} catch (e) {{
+                    return {{ success: false, error: e.message }};
+                }}
+            }}
+        """)
+        
+        if not result or not result.get('success'):
+            error_msg = result.get('error', 'Unknown error') if result else 'No response'
+            status = result.get('status', 'N/A') if result else 'N/A'
+            raise Exception(f"HTTP {status}: {error_msg}")
+        
+        # Extract data from successful response
+        data = result.get('data', {})
+        if not data:
+            raise Exception("No data in response")
+        
+        # Extract from Availability section
+        if 'Availability' in data:
+            avail = data['Availability']
+            product_data['product_name'] = avail.get('DESCRIPTION') or avail.get('ProductName')
+        
+        # Extract AvailabilityOther - all warehouse locations
+        if 'AvailabilityOther' in data:
+            availability_other = data['AvailabilityOther']
+            
+            for location in availability_other:
+                location_data = {
+                    'location_name': location.get('DESCRIPTION', ''),
+                    'location_abbreviation': location.get('Abbreviation', ''),
+                    'location_id': location.get('LocationID', ''),
+                    'qty_available': location.get('QtyAvail', 0),
+                    'qty_in_transit': location.get('QtyInTransit', 0),
+                    'qty_on_hand': location.get('QtyOnHand', 0),
+                    'qty_on_order': location.get('QtyOnOrder', 0)
+                }
+                product_data['availability_locations'].append(location_data)
         
         product_data['scrape_status'] = 'success'
-        print(f"  ✓ {product_data['product_name'] or 'Product'} - {len(product_data['availability_locations'])} locations")
+        locations_count = len(product_data['availability_locations'])
+        print(f"  ✓ {product_data['product_name'] or product_code} - {locations_count} locations")
         
     except Exception as e:
         product_data['scrape_status'] = 'error'
@@ -193,6 +168,7 @@ def scrape_all_products(product_codes, auth_data, output_file='airr_product_data
     scraped_data = []
     start_index = 0
     
+    # Load checkpoint if exists
     if os.path.exists(checkpoint_file):
         try:
             with open(checkpoint_file, 'r') as f:
@@ -201,6 +177,34 @@ def scrape_all_products(product_codes, auth_data, output_file='airr_product_data
                 print(f"Resuming from checkpoint at product #{start_index}")
         except:
             pass
+    
+    # Parse token from localStorage
+    token_raw = auth_data.get('localStorage', {}).get('token')
+    if not token_raw:
+        print("✗ No token found in authentication data!")
+        return []
+    
+    try:
+        if token_raw.startswith('"') and token_raw.endswith('"'):
+            token = json.loads(token_raw)
+        else:
+            token = token_raw
+    except:
+        token = token_raw
+    
+    # Parse warehouse
+    warehouse_raw = auth_data.get('localStorage', {}).get('currentWarehouse', 'SYD')
+    try:
+        warehouse_data = json.loads(warehouse_raw) if isinstance(warehouse_raw, str) else warehouse_raw
+        if isinstance(warehouse_data, dict):
+            warehouse = warehouse_data.get('LocationID', 'SYD')
+        else:
+            warehouse = warehouse_data
+    except:
+        warehouse = 'SYD'
+    
+    print(f"Using warehouse: {warehouse}")
+    print(f"Initial token: {token[:20] if len(token) > 20 else token}...\n")
     
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -213,49 +217,86 @@ def scrape_all_products(product_codes, auth_data, output_file='airr_product_data
         page = context.new_page()
         
         try:
+            # Perform fresh login to get active token
+            print("Performing fresh login...")
+            USERNAME = os.getenv('airr_USERNAME')
+            PASSWORD = os.getenv('airr_PASSWORD')
+            
+            if not USERNAME or not PASSWORD:
+                print("✗ Credentials not found!")
+                return []
+            
             page.goto('https://orderonline.airr.com.au/', timeout=30000)
+            page.wait_for_timeout(2000)
             
-            local_storage = auth_data.get('localStorage', {})
-            if local_storage:
-                for key, value in local_storage.items():
-                    page.evaluate(f'localStorage.setItem("{key}", {json.dumps(value)})')
+            # Fill login form
+            username_field = page.locator('input[type="text"], input[name*="user"], input[id*="user"]').first
+            username_field.fill(USERNAME)
             
-            page.reload(wait_until='networkidle')
-            print("✓ Logged in successfully\n")
-            time.sleep(2)
+            password_field = page.locator('input[type="password"]').first
+            password_field.fill(PASSWORD)
             
+            login_button = page.locator('button[type="submit"], input[type="submit"], button:has-text("Login")').first
+            login_button.click()
+            
+            page.wait_for_load_state('networkidle', timeout=30000)
+            page.wait_for_timeout(3000)
+            
+            # Extract fresh token from localStorage
+            fresh_token = page.evaluate('() => localStorage.getItem("token")')
+            if fresh_token:
+                try:
+                    if fresh_token.startswith('"') and fresh_token.endswith('"'):
+                        token = json.loads(fresh_token)
+                    else:
+                        token = fresh_token
+                except:
+                    token = fresh_token
+                
+                print(f"✓ Fresh login successful!")
+                print(f"  New token: {token[:20]}...\n")
+            else:
+                print("✗ Could not get fresh token!")
+                return []
+            
+            # Scrape all products
             for index, product_code in enumerate(product_codes[start_index:], start=start_index):
                 # Auto-refresh authentication every N products
                 if index > 0 and index % refresh_interval == 0:
-                    if refresh_authentication(page):
-                        print(f"  Continuing with refreshed session...\n")
+                    new_token = refresh_authentication(page)
+                    if new_token and isinstance(new_token, str):
+                        token = new_token
+                        print(f"  Continuing with refreshed token...\n")
                     else:
-                        print("  ⚠ Warning: Could not refresh, continuing...\n")
+                        print("  ⚠ Warning: Could not refresh token, using existing one...\n")
                 
                 print(f"[{index + 1}/{len(product_codes)}] Scraping: {product_code}")
                 
-                product_data = scrape_product_details(page, product_code)
+                product_data = scrape_product_via_api(page, product_code, token, warehouse)
                 scraped_data.append(product_data)
                 
+                # Save checkpoint every batch_size products
                 if (index + 1) % batch_size == 0:
                     save_results(scraped_data, output_file, start_index)
                     
                     with open(checkpoint_file, 'w') as f:
                         json.dump({'last_index': index, 'timestamp': datetime.now().isoformat()}, f)
                     
-                    print(f"\n✓ Checkpoint saved at #{index + 1}")
+                    print(f"\n✓ Checkpoint saved at product #{index + 1}")
                     print(f"  Progress: {((index + 1) / len(product_codes)) * 100:.1f}%\n")
                 
-                time.sleep(0.5)
+                time.sleep(0.3)  # Small delay between requests
             
+            # Final save
             save_results(scraped_data, output_file, start_index)
             
+            # Remove checkpoint file when complete
             if os.path.exists(checkpoint_file):
                 os.remove(checkpoint_file)
             
             print(f"\n{'='*60}")
             print(f"Scraping completed!")
-            print(f"Total products: {len(scraped_data)}")
+            print(f"Total products processed: {len(scraped_data)}")
             print(f"Results saved to: {output_file}")
             print(f"{'='*60}\n")
             
@@ -278,24 +319,34 @@ def save_results(scraped_data, output_file, start_index=0):
     
     for item in scraped_data:
         if item['availability_locations']:
+            # One row per location
             for location in item['availability_locations']:
                 row = {
                     'product_code': item['product_code'],
                     'product_name': item['product_name'],
-                    'price': item['price'],
                     'location_name': location.get('location_name'),
+                    'location_abbreviation': location.get('location_abbreviation'),
+                    'location_id': location.get('location_id'),
                     'qty_available': location.get('qty_available'),
+                    'qty_in_transit': location.get('qty_in_transit'),
+                    'qty_on_hand': location.get('qty_on_hand'),
+                    'qty_on_order': location.get('qty_on_order'),
                     'scrape_status': item['scrape_status'],
                     'error_message': item['error_message']
                 }
                 flattened_rows.append(row)
         else:
+            # No locations found - single row
             row = {
                 'product_code': item['product_code'],
                 'product_name': item['product_name'],
-                'price': item['price'],
                 'location_name': None,
+                'location_abbreviation': None,
+                'location_id': None,
                 'qty_available': None,
+                'qty_in_transit': None,
+                'qty_on_hand': None,
+                'qty_on_order': None,
                 'scrape_status': item['scrape_status'],
                 'error_message': item['error_message']
             }
@@ -303,6 +354,7 @@ def save_results(scraped_data, output_file, start_index=0):
     
     df = pd.DataFrame(flattened_rows)
     
+    # Append to existing file if resuming, otherwise create new
     if start_index > 0 and os.path.exists(output_file):
         df.to_csv(output_file, mode='a', header=False, index=False, encoding='utf-8')
     else:
