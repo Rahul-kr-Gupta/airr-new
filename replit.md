@@ -116,6 +116,25 @@ The CSV file contains:
 - error_message - Any error details
 
 ## Recent Changes
+- **Oct 31, 2025**: Added daily scheduled automation - runs at 5 PM AEST automatically
 - **Oct 31, 2025**: Added auto-refresh auth every 100 products + enhanced warehouse data extraction
 - **Oct 31, 2025**: Added product scraping functionality with localStorage authentication  
 - **Oct 31, 2025**: Initial project setup with Playwright-based login automation
+
+## Daily Automation Schedule
+
+### What Happens Daily at 5:00 PM AEST
+The system automatically:
+1. 🔐 **Authenticates** - Logs in and gets fresh cookies/token
+2. 🕷️ **Scrapes** - Extracts all 2,968 products with warehouse availability
+3. 💾 **Saves** - Overwrites airr_product_data.csv with today's fresh data
+
+### Auto-Refresh Feature
+- Automatically refreshes authentication every 100 products
+- Prevents session expiration during long scraping sessions
+- No manual intervention required
+
+### Data Freshness
+- Old data is automatically deleted before each run
+- Each day gets completely fresh data from the website
+- CSV file contains only today's data (not cumulative)
