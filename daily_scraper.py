@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""
+Daily scraper automation script
+Runs daily at 5 PM AEST to scrape fresh product data
+"""
+import os
+import sys
+import subprocess
+import time
+from datetime import datetime
+
+def log(message):
+    """Log with timestamp"""
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{timestamp}] {message}")
+    sys.stdout.flush()
+
+def run_command(command, description):
+    """Run a command and log output"""
+    log(f"Starting: {description}")
+    log(f"Command: {command}")
+    
+    try:
+        result = subprocess.run(
+            command,
+            shell=True,
+            capture_output=True,
+            text=True,
+            timeout=7200  # 2 hour timeout
+        )
+        
+        if result.stdout:
+            print(result.stdout)
+        
+        if result.returncode != 0:
+            log(f"✗ Error in {description}")
+            if result.stderr:
+                print(result.stderr)
+            return False
+        
+        log(f"✓ Completed: {description}")
+        return True
+        
+    except subprocess.TimeoutExpired:
+        log(f"✗ Timeout: {description} exceeded 2 hours")
+        return False
+    except Exception as e:
+        log(f"✗ Exception in {description}: {e}")
+        return False
+
+def main():
+    """Main daily scraping workflow"""
+    log("="*70)
+    log("DAILY SCRAPING WORKFLOW STARTED")
+    log("="*70)
+    
+    # Clean up old data files
+    log("\n📁 Cleaning up old data files...")
+    for file in ['airr_product_data.csv', 'scrape_checkpoint.json']:
+        if os.path.exists(file):
+            os.remove(file)
+            log(f"  Removed: {file}")
+    
+    # Step 1: Authenticate and get fresh cookies
+    log("\n🔐 STEP 1: Authentication")
+    log("-" * 70)
+    if not run_command(
+        "python login_and_save_cookies_.py",
+        "Login and retrieve fresh cookies"
+    ):
+        log("\n❌ FAILED: Could not authenticate. Aborting.")
+        sys.exit(1)
+    
+    # Verify cookies file was created
+    if not os.path.exists('cookies.json'):
+        log("\n❌ FAILED: cookies.json not found after login. Aborting.")
+        sys.exit(1)
+    
+    log("✓ Fresh cookies obtained successfully")
+    
+    # Step 2: Run the scraping script
+    log("\n🕷️  STEP 2: Scraping Products")
+    log("-" * 70)
+    log("Starting scraper with auto-refresh every 100 products...")
+    
+    if not run_command(
+        "python scrape_products_with_cookies.py",
+        "Product scraping with auto-refresh"
+    ):
+        log("\n⚠️  WARNING: Scraper encountered errors")
+        # Don't exit - partial data may still be useful
+    
+    # Step 3: Verify output
+    log("\n📊 STEP 3: Verification")
+    log("-" * 70)
+    
+    if os.path.exists('airr_product_data.csv'):
+        file_size = os.path.getsize('airr_product_data.csv')
+        with open('airr_product_data.csv', 'r') as f:
+            line_count = sum(1 for _ in f)
+        
+        log(f"✓ Output file created: airr_product_data.csv")
+        log(f"  File size: {file_size / 1024:.2f} KB")
+        log(f"  Total rows: {line_count:,} (including header)")
+        log(f"  Data rows: {line_count - 1:,}")
+    else:
+        log("✗ No output file found!")
+        sys.exit(1)
+    
+    # Final summary
+    log("\n" + "="*70)
+    log("✅ DAILY SCRAPING WORKFLOW COMPLETED SUCCESSFULLY")
+    log("="*70)
+    log(f"Today's data saved to: airr_product_data.csv")
+    log(f"Next run: Tomorrow at 5:00 PM AEST")
+    log("="*70)
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        log("\n⚠️  Workflow interrupted by user")
+        sys.exit(130)
+    except Exception as e:
+        log(f"\n❌ FATAL ERROR: {e}")
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
