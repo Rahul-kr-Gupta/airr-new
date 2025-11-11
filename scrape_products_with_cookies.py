@@ -74,8 +74,8 @@ def refresh_authentication(page):
         print(f"  ✗ Failed to refresh: {str(e)[:100]}")
         return False
 
-def scrape_product_via_api(page, product_code, token, warehouse='SYD'):
-    """Scrape product using the API endpoint"""
+def scrape_product_via_api(page, product_code, token, warehouse='SYD', max_retries=3):
+    """Scrape product using the API endpoint with retry on 401"""
     product_data = {
         'product_code': product_code,
         'product_name': None,
@@ -207,7 +207,15 @@ def scrape_all_products(product_codes, auth_data, output_file='airr_product_data
     print(f"Initial token: {token[:20] if len(token) > 20 else token}...\n")
     
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(
+            headless=True,
+            args=[
+                '--no-sandbox',
+                '--disable-setuid-sandbox',
+                '--disable-dev-shm-usage',
+                '--disable-gpu'
+            ]
+        )
         context = browser.new_context()
         
         cookies = auth_data.get('cookies', [])
@@ -272,8 +280,31 @@ def scrape_all_products(product_codes, auth_data, output_file='airr_product_data
                 
                 print(f"[{index + 1}/{len(product_codes)}] Scraping: {product_code}")
                 
-                product_data = scrape_product_via_api(page, product_code, token, warehouse)
-                scraped_data.append(product_data)
+                # Try scraping with automatic retry on 401
+                max_retries = 2
+                product_data = None
+                for attempt in range(max_retries + 1):
+                    product_data = scrape_product_via_api(page, product_code, token, warehouse)
+                    
+                    # If 401 error, refresh auth and retry
+                    if product_data['scrape_status'] == 'error' and '401' in str(product_data.get('error_message', '')):
+                        if attempt < max_retries:
+                            print(f"  🔄 Auth expired, refreshing and retrying (attempt {attempt + 2}/{max_retries + 1})...")
+                            new_token = refresh_authentication(page)
+                            if new_token and isinstance(new_token, str):
+                                token = new_token
+                                continue  # Retry with new token
+                            else:
+                                print(f"  ✗ Could not refresh token, skipping retry")
+                                break
+                        else:
+                            print(f"  ✗ Max retries reached, giving up on this product")
+                    else:
+                        # Success or non-401 error, move on
+                        break
+                
+                if product_data:
+                    scraped_data.append(product_data)
                 
                 # Save checkpoint every batch_size products
                 if (index + 1) % batch_size == 0:
@@ -384,7 +415,7 @@ def main():
         output_file='airr_product_data.csv',
         checkpoint_file='scrape_checkpoint.json',
         batch_size=50,
-        refresh_interval=100  # Refresh auth every 100 products
+        refresh_interval=10  # Refresh auth every 10 products (more frequent due to short token expiry)
     )
     
     if scraped_data:
