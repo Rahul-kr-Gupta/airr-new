@@ -1,5 +1,7 @@
 import os
 import json
+import subprocess
+import sys
 from playwright.sync_api import sync_playwright
 from dotenv import load_dotenv
 
@@ -10,6 +12,28 @@ load_dotenv()
 USERNAME = os.getenv('airr_USERNAME')
 PASSWORD = os.getenv('airr_PASSWORD')
 
+def ensure_playwright_browsers():
+    """Ensure Playwright browsers are installed"""
+    try:
+        print("Checking Playwright browser installation...")
+        # Try to install browsers if not already installed
+        result = subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"],
+            capture_output=True,
+            text=True,
+            timeout=120
+        )
+        if result.returncode == 0:
+            print("✓ Playwright browsers ready")
+            return True
+        else:
+            print(f"Warning: Browser installation returned code {result.returncode}")
+            print(result.stdout)
+            return True  # Continue anyway
+    except Exception as e:
+        print(f"Warning: Could not install browsers: {e}")
+        return True  # Continue anyway, might already be installed
+
 def login_and_save_cookies():
     """
     Log into https://orderonline.airr.com.au/ and save all cookies to a file
@@ -17,13 +41,26 @@ def login_and_save_cookies():
     if not USERNAME or not PASSWORD:
         print("Error: Credentials not found in environment variables")
         print("Please ensure airr_USERNAME and airr_PASSWORD are set")
-        return
+        print(f"Current USERNAME value: {USERNAME}")
+        print(f"Available env vars: {list(os.environ.keys())}")
+        return False
     
     print(f"Starting login process for user: {USERNAME}")
     
+    # Ensure browsers are installed
+    ensure_playwright_browsers()
+    
     with sync_playwright() as p:
-        # Launch browser (headless=True for production, False for debugging)
-        browser = p.chromium.launch(headless=True)
+        # Launch browser with more robust settings for scheduled deployments
+        browser = p.chromium.launch(
+            headless=True,
+            args=[
+                '--no-sandbox',
+                '--disable-setuid-sandbox',
+                '--disable-dev-shm-usage',
+                '--disable-gpu'
+            ]
+        )
         context = browser.new_context()
         page = context.new_page()
         
@@ -96,18 +133,33 @@ def login_and_save_cookies():
             if local_storage:
                 print(f"\nlocalStorage keys: {', '.join(local_storage.keys())}")
             
+            return True
+            
         except Exception as e:
             print(f"\n✗ Error during login: {str(e)}")
-            print("\nTaking screenshot for debugging...")
-            page.screenshot(path='error_screenshot.png')
-            print("Screenshot saved as error_screenshot.png")
+            print(f"Error type: {type(e).__name__}")
+            
+            try:
+                print("\nTaking screenshot for debugging...")
+                page.screenshot(path='error_screenshot.png')
+                print("Screenshot saved as error_screenshot.png")
+            except:
+                print("Could not save screenshot")
             
             # Print page content for debugging
-            print("\nPage title:", page.title())
-            print("Current URL:", page.url)
+            try:
+                print("\nPage title:", page.title())
+                print("Current URL:", page.url)
+                page_content = page.content()
+                print(f"Page content (first 500 chars):\n{page_content[:500]}")
+            except:
+                print("Could not retrieve page info")
+            
+            return False
             
         finally:
             browser.close()
 
 if __name__ == "__main__":
-    login_and_save_cookies()
+    success = login_and_save_cookies()
+    sys.exit(0 if success else 1)
