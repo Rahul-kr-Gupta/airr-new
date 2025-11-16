@@ -75,7 +75,7 @@ def refresh_authentication(page):
         return False
 
 def scrape_product_via_api(page, product_code, token, warehouse='SYD', max_retries=3):
-    """Scrape product using the API endpoint with retry on 401"""
+    """Scrape product using the search API endpoint"""
     product_data = {
         'product_code': product_code,
         'product_name': None,
@@ -85,14 +85,22 @@ def scrape_product_via_api(page, product_code, token, warehouse='SYD', max_retri
     }
     
     try:
-        # Call the API endpoint: https://api.orderonline.airr.com.au/product/productcode?warehouse=SYD&token=...
-        api_url = f"https://api.orderonline.airr.com.au/product/{product_code}?warehouse={warehouse}&token={token}"
+        # Use the search API endpoint (POST request)
+        api_url = f"https://api.orderonline.airr.com.au/search?token={token}&warehouse={warehouse}&page=1&size=20&isElders=false"
+        search_data = json.dumps({"search": product_code})
         
         # Use page.evaluate to fetch from within the page context
         result = page.evaluate(f"""
             async () => {{
                 try {{
-                    const response = await fetch('{api_url}');
+                    const response = await fetch('{api_url}', {{
+                        method: 'POST',
+                        headers: {{
+                            'Content-Type': 'application/json;charset=UTF-8',
+                            'Accept': 'application/json, text/plain, */*'
+                        }},
+                        body: '{search_data}'
+                    }});
                     const status = response.status;
                     
                     if (status === 200) {{
@@ -123,26 +131,45 @@ def scrape_product_via_api(page, product_code, token, warehouse='SYD', max_retri
         if not data:
             raise Exception("No data in response")
         
-        # Extract from Availability section
-        if 'Availability' in data:
-            avail = data['Availability']
-            product_data['product_name'] = avail.get('DESCRIPTION') or avail.get('ProductName')
+        # Search API returns an array of products directly
+        products = data if isinstance(data, list) else [data]
         
-        # Extract AvailabilityOther - all warehouse locations
-        if 'AvailabilityOther' in data:
-            availability_other = data['AvailabilityOther']
-            
-            for location in availability_other:
-                location_data = {
-                    'location_name': location.get('DESCRIPTION', ''),
-                    'location_abbreviation': location.get('Abbreviation', ''),
-                    'location_id': location.get('LocationID', ''),
-                    'qty_available': location.get('QtyAvail', 0),
-                    'qty_in_transit': location.get('QtyInTransit', 0),
-                    'qty_on_hand': location.get('QtyOnHand', 0),
-                    'qty_on_order': location.get('QtyOnOrder', 0)
-                }
-                product_data['availability_locations'].append(location_data)
+        if not products or len(products) == 0:
+            raise Exception("No products found in search results")
+        
+        # Get the first matching product (should be exact match for product code)
+        first_product = products[0]
+        
+        # Extract product name
+        product_data['product_name'] = first_product.get('Description') or first_product.get('FullDescription1')
+        
+        # Collect all warehouse locations
+        all_locations = []
+        
+        # Add current warehouse from 'Availability'
+        current_warehouse = first_product.get('Availability')
+        if current_warehouse:
+            all_locations.append(current_warehouse)
+        
+        # Add all other warehouses from 'AvailabilityOther'
+        other_warehouses = first_product.get('AvailabilityOther', [])
+        if isinstance(other_warehouses, list):
+            all_locations.extend(other_warehouses)
+        
+        # Extract data from each location
+        for location in all_locations:
+            if not location:
+                continue
+            location_data = {
+                'location_name': location.get('DESCRIPTION', ''),
+                'location_abbreviation': location.get('Abbreviation', ''),
+                'location_id': location.get('LocationID', ''),
+                'qty_available': location.get('QtyAvail', 0),
+                'qty_in_transit': location.get('QtyInTransit', 0),
+                'qty_on_hand': location.get('QtyOnHand', 0),
+                'qty_on_order': location.get('QtyOnOrder', 0)
+            }
+            product_data['availability_locations'].append(location_data)
         
         product_data['scrape_status'] = 'success'
         locations_count = len(product_data['availability_locations'])
