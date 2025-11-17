@@ -53,22 +53,43 @@ nano .env
 
 Edit the file to add your credentials:
 ```
+# AIRR Website Credentials
 airr_USERNAME=your_actual_username
 airr_PASSWORD=your_actual_password
+
+# Supabase PostgreSQL Database (optional - for automatic upload)
+SUPABASE_HOST=aws-1-ap-south-1.pooler.supabase.com
+SUPABASE_DBNAME=postgres
+SUPABASE_USER=postgres.odpysbkgdzwcnwkrwrsw
+SUPABASE_PASSWORD=IqxEqdiLbFJmEISw
+SUPABASE_PORT=6543
 ```
 
 Save and exit: `Ctrl+X`, then `Y`, then `Enter`
 
 ### 6. Run the Scraper
 
+**Option A: Scrape only (save to CSV)**
 ```bash
 python3 daily_scraper.py
 ```
 
-Or use the convenience script:
+Or use the shell script:
 ```bash
 ./run_scraper.sh
 ```
+
+**Option B: Scrape + Upload to Database**
+```bash
+python3 scrape_and_upload.py
+```
+
+Or use the shell script:
+```bash
+./run_scraper_and_upload.sh
+```
+
+This will scrape all products AND automatically upload them to your Supabase database.
 
 ## Output
 
@@ -86,9 +107,16 @@ The scraper will run for 2-3 hours and create:
 crontab -e
 ```
 
-2. Add this line at the end:
+2. Add one of these lines at the end:
+
+**Option A: Scrape only (CSV output)**
 ```bash
 0 17 * * * cd ~/airr-scraper && /usr/bin/python3 daily_scraper.py >> ~/airr-scraper/scraper.log 2>&1
+```
+
+**Option B: Scrape + Upload to Database (recommended)**
+```bash
+0 17 * * * cd ~/airr-scraper && /usr/bin/python3 scrape_and_upload.py >> ~/airr-scraper/scraper.log 2>&1
 ```
 
 3. Save and exit
@@ -97,6 +125,7 @@ This will:
 - Run daily at 5:00 PM
 - Save logs to `scraper.log`
 - Run automatically in the background
+- (Option B) Upload data to database automatically
 
 ### Check cron logs
 

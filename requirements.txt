@@ -3,3 +3,4 @@ lxml==5.1.0
 pandas==2.2.0
 playwright==1.41.0
 python-dotenv==1.0.1
+psycopg2-binary
