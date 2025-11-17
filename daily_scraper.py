@@ -107,11 +107,39 @@ def main():
         log("✗ No output file found!")
         sys.exit(1)
     
+    # Step 4: Upload to Supabase Database
+    log("\n🗄️  STEP 4: Upload to Supabase Database")
+    log("-" * 70)
+    
+    # Check if database credentials are available
+    has_db_creds = all([
+        os.getenv('SUPABASE_HOST'),
+        os.getenv('SUPABASE_DBNAME'),
+        os.getenv('SUPABASE_USER'),
+        os.getenv('SUPABASE_PASSWORD'),
+        os.getenv('SUPABASE_PORT')
+    ])
+    
+    if has_db_creds:
+        log("Database credentials found. Starting upload...")
+        if run_command(
+            "python upload_to_database.py",
+            "Database upload"
+        ):
+            log("✓ Data uploaded to Supabase successfully!")
+        else:
+            log("⚠️  WARNING: Database upload failed. CSV file is still saved locally.")
+    else:
+        log("⚠️  Skipping database upload (credentials not configured)")
+        log("   To enable automatic upload, set SUPABASE_* environment variables")
+    
     # Final summary
     log("\n" + "="*70)
     log("✅ DAILY SCRAPING WORKFLOW COMPLETED SUCCESSFULLY")
     log("="*70)
-    log(f"Today's data saved to: airr_product_data.csv")
+    log(f"CSV file saved to: airr_product_data.csv")
+    if has_db_creds:
+        log(f"Database: Data uploaded to Supabase")
     log(f"Next run: Tomorrow at 5:00 PM AEST")
     log("="*70)
 
