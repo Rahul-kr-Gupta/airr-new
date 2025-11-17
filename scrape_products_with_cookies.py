@@ -1,9 +1,14 @@
 import os
+import sys
 import json
 import time
 from datetime import datetime
 from playwright.sync_api import sync_playwright
 import pandas as pd
+
+# Force unbuffered output for real-time logs
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(line_buffering=True)
 
 def load_auth_data(auth_file='cookies.json'):
     """Load authentication data from JSON file"""
