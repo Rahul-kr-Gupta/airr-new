@@ -103,11 +103,26 @@ def login_and_save_cookies():
             current_url = page.url
             print(f"Current URL after login: {current_url}")
             
+            # Wait for localStorage to be populated (critical!)
+            print("Waiting for localStorage to populate...")
+            max_retries = 10
+            local_storage = {}
+            for i in range(max_retries):
+                local_storage = page.evaluate('() => Object.assign({}, window.localStorage)')
+                if local_storage and 'token' in local_storage:
+                    print(f"✓ localStorage populated with token (attempt {i+1})")
+                    break
+                page.wait_for_timeout(1000)
+            
+            if not local_storage or 'token' not in local_storage:
+                print("⚠️  Warning: localStorage not populated, trying page refresh...")
+                page.reload()
+                page.wait_for_load_state('networkidle')
+                page.wait_for_timeout(2000)
+                local_storage = page.evaluate('() => Object.assign({}, window.localStorage)')
+            
             # Get all cookies from the browser context
             cookies = context.cookies()
-            
-            # Get localStorage data (important for this site!)
-            local_storage = page.evaluate('() => Object.assign({}, window.localStorage)')
             
             # Get sessionStorage data as well
             session_storage = page.evaluate('() => Object.assign({}, window.sessionStorage)')

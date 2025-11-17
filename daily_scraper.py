@@ -48,18 +48,59 @@ def run_command(command, description):
         log(f"✗ Exception in {description}: {e}")
         return False
 
+def clean_database():
+    """Clear old data from Supabase database"""
+    try:
+        import psycopg2
+        
+        DB_CONFIG = {
+            'host': os.getenv('SUPABASE_HOST'),
+            'dbname': os.getenv('SUPABASE_DBNAME'),
+            'user': os.getenv('SUPABASE_USER'),
+            'password': os.getenv('SUPABASE_PASSWORD'),
+            'port': os.getenv('SUPABASE_PORT'),
+            'sslmode': 'require'
+        }
+        
+        conn = psycopg2.connect(**DB_CONFIG)
+        with conn.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS airr_product_availability CASCADE")
+            conn.commit()
+        conn.close()
+        
+        log("  ✓ Database table dropped (will be recreated on upload)")
+        return True
+    except Exception as e:
+        log(f"  ⚠️  Could not clear database: {e}")
+        return False
+
 def main():
     """Main daily scraping workflow"""
     log("="*70)
-    log("DAILY SCRAPING WORKFLOW STARTED")
+    log("DAILY SCRAPING WORKFLOW STARTED - FRESH RUN")
     log("="*70)
     
     # Clean up old data files
     log("\n📁 Cleaning up old data files...")
-    for file in ['airr_product_data.csv', 'scrape_checkpoint.json']:
+    for file in ['airr_product_data.csv', 'airr_product_data_backup.csv', 'scrape_checkpoint.json']:
         if os.path.exists(file):
             os.remove(file)
             log(f"  Removed: {file}")
+    
+    # Clean database if credentials available
+    has_db_creds = all([
+        os.getenv('SUPABASE_HOST'),
+        os.getenv('SUPABASE_DBNAME'),
+        os.getenv('SUPABASE_USER'),
+        os.getenv('SUPABASE_PASSWORD'),
+        os.getenv('SUPABASE_PORT')
+    ])
+    
+    if has_db_creds:
+        log("\n🗄️  Cleaning database...")
+        clean_database()
+    
+    log("✓ Ready for fresh scrape from product #1")
     
     # Step 1: Authenticate and get fresh cookies
     log("\n🔐 STEP 1: Authentication")
