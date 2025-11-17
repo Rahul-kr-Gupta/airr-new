@@ -16,34 +16,40 @@ def log(message):
     sys.stdout.flush()
 
 def run_command(command, description):
-    """Run a command and log output"""
+    """Run a command and log output in real-time"""
     log(f"Starting: {description}")
     log(f"Command: {command}")
     
     try:
-        result = subprocess.run(
+        # Use unbuffered Python for real-time output
+        if command.startswith('python'):
+            command = command.replace('python', 'python -u', 1)
+        
+        # Use Popen for real-time output streaming
+        process = subprocess.Popen(
             command,
             shell=True,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
-            timeout=7200  # 2 hour timeout
+            bufsize=1,  # Line buffered
+            universal_newlines=True
         )
         
-        if result.stdout:
-            print(result.stdout)
+        # Stream output in real-time
+        for line in process.stdout:
+            print(line, end='', flush=True)
         
-        if result.returncode != 0:
+        # Wait for process to complete
+        returncode = process.wait()
+        
+        if returncode != 0:
             log(f"✗ Error in {description}")
-            if result.stderr:
-                print(result.stderr)
             return False
         
         log(f"✓ Completed: {description}")
         return True
         
-    except subprocess.TimeoutExpired:
-        log(f"✗ Timeout: {description} exceeded 2 hours")
-        return False
     except Exception as e:
         log(f"✗ Exception in {description}: {e}")
         return False
