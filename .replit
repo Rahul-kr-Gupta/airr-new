@@ -35,9 +35,9 @@ args = "Scrape Products"
 name = "Scrape Products"
 author = "agent"
 
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "python scrape_products_with_cookies.py"
-
 [workflows.workflow.metadata]
 outputType = "console"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python3 daily_scraper.py"
