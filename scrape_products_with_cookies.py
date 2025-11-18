@@ -3,14 +3,23 @@ import sys
 import json
 import time
 from datetime import datetime
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 from dotenv import load_dotenv
 
-# Load environment variables
-load_dotenv()
+# Load environment variables from .env file in script directory
+env_path = Path(__file__).parent / '.env'
+load_dotenv(dotenv_path=env_path)
+
+# Debug: Check if .env was loaded
+if not os.getenv('SUPABASE_HOST'):
+    print(f"⚠️  WARNING: .env file not found or empty!")
+    print(f"   Expected location: {env_path.absolute()}")
+    print(f"   Current working directory: {os.getcwd()}")
+    print(f"   Please ensure .env file exists with all credentials\n")
 
 # Force unbuffered output for real-time logs
 if hasattr(sys.stdout, 'reconfigure'):
